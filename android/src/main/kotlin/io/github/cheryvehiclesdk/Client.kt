@@ -144,10 +144,12 @@ class CheryClient(config: Config,private val transport: HTTPTransport=NativeHTTP
         val a=app("web/chery/car-service/v2/car-manage/list",method="GET",query=mapOf("mergeAuthFlag" to "1"),retry=true) as? JSONArray ?: throw CheryException("protocol")
         return (0 until a.length()).map { a.optJSONObject(it) ?: throw CheryException("protocol") }
     }
-    private fun vehicle(vin: String?): JSONObject {
+    private fun vehicle(vin: String?, tripSelection: Boolean = false): JSONObject {
         val cars=vehicles().filter { vin==null || it.optString("vin")==vin }; require(cars.size==1) { "Select exactly one bound vehicle" }
         val car=cars.single(); if(!Regex("[A-HJ-NPR-Z0-9]{17}").matches(car.optString("vin"))) throw CheryException("protocol")
-        if(car.optString("platform") !in listOf("0","1","2")) throw CheryException("unsupported"); return car
+        val platform=car.opt("platform")
+        val numericTripPlatform=tripSelection && platform is Number && platform.toDouble() in listOf(0.0,1.0)
+        if(!numericTripPlatform && car.optString("platform") !in listOf("0","1","2")) throw CheryException("unsupported"); return car
     }
     @Synchronized fun refreshSDKToken() {
         if(session.phone.isEmpty()) throw CheryException("authentication")
@@ -175,9 +177,20 @@ class CheryClient(config: Config,private val transport: HTTPTransport=NativeHTTP
         return if(d is String) try { org.json.JSONTokener(d).nextValue() } catch(_: Exception) {throw CheryException("protocol")} else d
     }
     private fun tripRecord(kind: String,vin: String?): Any? {
-        val car=vehicle(vin)
-        if(car.optString("platform")!="1") throw CheryException("unsupported")
+        val car=vehicle(vin,tripSelection=true)
+        val platform=when(val value=car.opt("platform")) {
+            "0" -> 0
+            "1" -> 1
+            is Number -> when(value.toDouble()) {0.0 -> 0;1.0 -> 1;else -> throw CheryException("unsupported")}
+            else -> throw CheryException("unsupported")
+        }
         val body=JSONObject().put("vin",car.getString("vin"))
+        if(platform==0) {
+            val path=mapOf("switchData" to "/asd/v1/vehicle/drive/record/state","lastTime" to "/asd/v1/vehicle/drive/record/last",
+                "lastTimeDetailed" to "/asd/v1/vehicle/drive/record/last/detail","record" to "/asd/v1/vehicle/drive/record")[kind] ?: throw CheryException("unsupported")
+            return native(path,body).takeUnless { it == JSONObject.NULL }
+        }
+        if(kind=="record")throw CheryException("unsupported")
         if(kind=="switchData") {
             ensureSDK();val user=session.sdk.optString("dtspUserId")
             if(user.isEmpty()) throw CheryException("authentication")
@@ -188,6 +201,8 @@ class CheryClient(config: Config,private val transport: HTTPTransport=NativeHTTP
     @Synchronized fun tripRecordState(vin: String?=null): Any? = tripRecord("switchData",vin)
     @Synchronized fun lastTrip(vin: String?=null): Any? = tripRecord("lastTime",vin)
     @Synchronized fun lastTripDetail(vin: String?=null): Any? = tripRecord("lastTimeDetailed",vin)
+    /** Original NTSP week list only; no inferred DTSP week route. */
+    @Synchronized fun tripRecords(vin: String?=null): Any? = tripRecord("record",vin)
     @Synchronized fun state(vin: String?=null): JSONObject {
         val car=vehicle(vin); if(car.optString("platform")=="2")return STSP.state(stsp("/app-vehicle/v2/appVehicle/queryVehStatusEV",car.getString("vin")),car.getString("vin")); val v=(if(car.optString("platform")=="1") dtsp("/cheryAppData/vehicleRealtimeData/getVehicleConditionData",JSONObject().put("vin",car.getString("vin"))) else native("/asd/v1/rt/data",JSONObject().put("vin",car.getString("vin")))) as? JSONObject ?: throw CheryException("protocol")
         if(v.optString("vin")!=car.getString("vin")) throw CheryException("protocol"); return v

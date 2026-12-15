@@ -21,6 +21,7 @@ jobs:
       - run: python tools/check_release.py
       - run: python tools/sync_jetour_stsp_vectors.py --check
       - run: python tools/generate_jetour_ntsp_vectors.py --check
+      - run: python tools/generate_trip_vectors.py --check
       - run: python tools/generate_controls.py --check
       - run: python tools/generate_zhiyun_vectors.py --check
       - run: python tools/generate_energy_vectors.py --check
@@ -48,6 +49,16 @@ jobs:
         working-directory: go
       - run: go vet ./...
         working-directory: go
+  mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ./python ./mcp
+      - run: python -m unittest discover -s mcp/tests -v
+      - run: python mcp/examples/agent_tools.py --demo
   php:
     runs-on: ubuntu-latest
     steps:
@@ -76,6 +87,20 @@ jobs:
           gradle-version: '8.14'
       - run: gradle --no-daemon testReleaseUnitTest assembleRelease
         working-directory: android
+  java:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+      - run: python3 tools/generate_java_controls.py --check
+      - run: gradle -p java --no-daemon test distributionZip
+      - run: python3 tools/verify_java_package.py
   harmony-contracts:
     runs-on: ubuntu-latest
     steps:

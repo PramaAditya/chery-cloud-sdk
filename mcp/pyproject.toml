@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chery-vehicle-mcp"
+version = "0.1.0"
+description = "Local MCP and agent adapter for Chery vehicle cloud SDKs"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+readme = "README.md"
+dependencies = ["chery-vehicle-sdk>=0.17.3,<0.18", "mcp>=2.3,<3"]
+
+[project.scripts]
+chery-mcp = "chery_vehicle_mcp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+chery_vehicle_mcp = ["AGENT.md"]

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "chery-demo": {
+      "command": "chery-mcp",
+      "args": ["serve", "--demo"]
+    }
+  }
+}

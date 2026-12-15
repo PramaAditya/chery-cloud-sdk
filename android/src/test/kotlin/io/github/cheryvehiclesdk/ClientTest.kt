@@ -6,6 +6,28 @@ import org.json.JSONArray
 import java.io.File
 
 class ClientTest {
+    @Test fun dtspAirWire() {
+        val rows = JSONObject(File("src/test/resources/control_vectors.json").readText()).getJSONArray("dtsp_air_cases")
+        assertTrue(rows.length() > 0)
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val car = row.getJSONObject("vehicle").put("platform", 1).put("vin", vin)
+            val f = Fake(mutableListOf(HTTPResponse(200, """{"status":200,"data":[$car]}"""),
+                HTTPResponse(200, """{"resultCode":"200","data":{"seq":"air-seq"}}""")))
+            val c = client(f)
+            val s = session()
+            s.sdk.put("dtspUserId", "dtsp-test")
+            c.importSession(s)
+            val ticket = c.submitUnverified("air", row.getJSONObject("params"), vin, true)
+            assertEquals("air-seq", ticket.seq)
+            assertEquals(2, f.paths.size)
+            assertTrue(f.paths.last().endsWith("/vehicleCommand/airState"))
+            val body = JSONObject(JSONObject(f.bodies.last()!!).getString("data"))
+            val expected = row.getJSONObject("expected").put("vin", vin).put("userId", "dtsp-test")
+            assertEquals(expected.keys().asSequence().toSet(), body.keys().asSequence().toSet())
+            expected.keys().forEach { k -> assertEquals("case $i: $k", expected.get(k), body.get(k)) }
+        }
+    }
     @Test fun tripReadRoutes() {
         val vehicle=HTTPResponse(200,"""{"status":200,"data":[{"vin":"$vin","platform":1}]}""")
         for (leaf in listOf("switchData","lastTime","lastTimeDetailed")) {

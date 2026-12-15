@@ -12,6 +12,7 @@ from . import dtsp
 from . import qq
 from . import stsp
 from .control_catalog import control_catalog, prepare_control, validate_control_semantics
+from .capabilities import integer_code
 from .errors import (AuthenticationError, BusinessError, CheryError, CommandTimeout,
                      CommandUncertain, ProtocolError, TransportError, UnsupportedFeature)
 
@@ -366,10 +367,28 @@ class CheryClient:
             raise ProtocolError("State response did not match the selected VIN")
         return VehicleState(body)
 
+    def _trip_vehicle(self, vin=None):
+        cars = self.vehicles()
+        matches = [car for car in cars if vin is None or car.get('vin') == vin]
+        if len(matches) != 1:
+            raise ValueError('Choose one bound vehicle by VIN; automatic selection requires exactly one')
+        car = matches[0]
+        if not isinstance(car.get('vin'), str) or not re.fullmatch(r'[A-HJ-NPR-Z0-9]{17}', car['vin']):
+            raise ProtocolError('Vehicle has invalid VIN')
+        value = car.get('platform')
+        platform = value if isinstance(value, str) else integer_code(value)
+        if platform not in ('0', '1'):
+            raise UnsupportedFeature('Trip helpers require NTSP platform=0 or DTSP platform=1')
+        return car
+
     def _trip_record(self, kind, vin=None):
-        car = self.vehicle(vin)
-        if str(car['platform']) != '1':
-            raise UnsupportedFeature('Trip helpers currently require DTSP platform=1')
+        car = self._trip_vehicle(vin)
+        platform = integer_code(car.get('platform'))
+        if platform == '0':
+            paths = {'switchData': 'state', 'lastTime': 'last', 'lastTimeDetailed': 'last/detail'}
+            return self._decode_body(self._native('/asd/v1/vehicle/drive/record/' + paths[kind], {'vin': car['vin']}))
+        if platform != '1':
+            raise UnsupportedFeature('Trip helpers require NTSP platform=0 or DTSP platform=1')
         body = {'vin': car['vin']}
         if kind == 'switchData':
             self._ensure_sdk()
@@ -389,6 +408,13 @@ class CheryClient:
     def last_trip_detail(self, vin=None):
         """Raw latest trip detail, including sensitive coordinate points."""
         return self._trip_record('lastTimeDetailed', vin)
+
+    def trip_records(self, vin=None):
+        """Read the raw NTSP weekly trip list without changing recording switches."""
+        car = self._trip_vehicle(vin)
+        if integer_code(car.get('platform')) != '0':
+            raise UnsupportedFeature('Weekly trip records currently require NTSP platform=0')
+        return self._decode_body(self._native('/asd/v1/vehicle/drive/record', {'vin': car['vin']}))
 
     def permissions(self, vin=None):
         car = self.vehicle(vin)
@@ -498,6 +524,10 @@ class CheryClient:
         if str(car['platform']) == '2':
             return self._submit_stsp(car, action, stsp.command(action, params))
         if str(car["platform"]) == "1":
+            if action == "air" and params.get("airControlType") == "0" and "airType" not in params:
+                air_type = str(car.get("airType"))
+                if air_type in ("0", "1"):
+                    params = {**params, "airType": air_type}
             wire_path, wire_params = dtsp.translate(action, params)
             self._ensure_sdk()
             user_id = self.session.sdk.get("dtspUserId")

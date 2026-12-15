@@ -155,12 +155,26 @@ func dtspControl(action string, p map[string]any) (string, map[string]any, error
 		}
 		out[dest] = v
 	}
+	// A switch-only DTSP shutdown can be rejected with business code 401.
+	if action == "air" && out["airState"] == 0 {
+		if _, ok := out["airTemperature"]; !ok {
+			out["airTemperature"] = "24"
+		}
+		if _, ok := out["airTime"]; !ok {
+			out["airTime"] = "10"
+		}
+	}
 	return "/cheryAppControl/vehicleRemoteControl/vehicleCommand/" + suffix, out, nil
 }
 func (c *Client) submitDTSP(ctx context.Context, car map[string]any, action string, params map[string]any) (Ticket, error) {
 	path, p, e := dtspControl(action, params)
 	if e != nil {
 		return Ticket{}, e
+	}
+	if _, hasType := p["airType"]; action == "air" && p["airState"] == 0 && !hasType {
+		if kind := text(car["airType"]); kind == "0" || kind == "1" {
+			p["airType"], _ = strconv.Atoi(kind)
+		}
 	}
 	if e = c.ensureSDK(ctx); e != nil {
 		return Ticket{}, e

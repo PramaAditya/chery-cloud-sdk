@@ -1,5 +1,5 @@
 {
-  "scope": "Synthetic wire cases cross-checked against original NTSP serializers; no real vehicle commands",
+  "scope": "Synthetic NTSP serializer and DTSP climate compatibility cases; no real vehicle commands",
   "cases": [
     {
       "action": "warm_power",
@@ -164,6 +164,15 @@
         "mSeatHeating": "1"
       }
     }
+  ],
+  "dtsp_air_cases": [
+    {"vehicle":{"airType":"1"},"params":{"airControlType":"0"},"expected":{"airType":1,"airState":0,"airTemperature":"24","airTime":"10"}},
+    {"vehicle":{"airType":0},"params":{"airControlType":"0","temperature":"22.5"},"expected":{"airType":0,"airState":0,"airTemperature":"22.5","airTime":"10"}},
+    {"vehicle":{"airType":"1"},"params":{"airControlType":"0","times":"15"},"expected":{"airType":1,"airState":0,"airTemperature":"24","airTime":"15"}},
+    {"vehicle":{"airType":"1"},"params":{"airControlType":"0","airType":"0","temperature":"26","times":"20"},"expected":{"airType":0,"airState":0,"airTemperature":"26","airTime":"20"}},
+    {"vehicle":{},"params":{"airControlType":"0"},"expected":{"airState":0,"airTemperature":"24","airTime":"10"}},
+    {"vehicle":{"airType":"1"},"params":{"airControlType":"1","airType":"1","temperature":"23","times":"15"},"expected":{"airType":1,"airState":1,"airTemperature":"23","airTime":"15"}},
+    {"vehicle":{},"params":{"frontDefrosting":"0"},"expected":{"fWinHeatingState":"0"}}
   ],
   "canonical_cases": [
     {

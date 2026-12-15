@@ -32,6 +32,24 @@
 | `blSeatHeating` / `bmSeatHeating` / `brSeatHeating` | `lSeatHeatingState2` / `mSeatHeatingState2` / `rSeatHeatingState2` | 整数值字符串 |
 | `blSeatAiry` / `bmSeatAiry` / `brSeatAiry` | `lSeatVentilateState2` / `mSeatVentilateState2` / `rSeatVentilateState2` | 整数值字符串 |
 
+## 关闭空调
+
+六端 SDK 仅在奇瑞 `platform=1`、`action=air` 且明确传入 `airControlType="0"` 时补全关闭参数。建议调用方传入这辆车当前选择的温度和时长。旧调用缺少其中一项时，SDK 只补缺失项，沿用手机 App 默认值 `temperature="24"` 和 `times="10"`。时长用于兼容请求格式，关闭动作仍由 `airState=0` 表示。SDK 不会延时发送、再次开启或自动重试。
+
+如果没有指定 `airType`，SDK 使用本次所选车辆返回的空调类型（已知值为 0 和 1）。车辆未提供类型时不猜测，也不沿用其他车辆的配置。仅调节座椅、除霜等未指定空调开关的请求维持原有语义。NTSP、STSP、智云、奇瑞 QQ 和捷途的控制参数不受这项兼容处理影响。
+
+例如，车辆资料给出 `airType="1"` 时，传入 `{"airControlType":"0","temperature":"22.5","times":"15"}` 得到以下动作字段，省略账号和车辆标识。
+
+```json
+{"airState":0,"airType":1,"airTemperature":"22.5","airTime":"15"}
+```
+
+本次日志中，开启取得成功回执，随后车况更新。关闭只带开关和类型，服务端以 HTTP 200、业务码 401「请求参数格式不正确」拒绝，未返回指令编号。原厂普通空调流程同时读取温度和时长，服务端未说明具体缺少哪个字段。六端通过了[离线请求样例](../protocol/control_vectors.json)中的 `dtsp_air_cases` 检查。注意区分控制请求中的 `airState=0`（关闭）和[车况摘要](vehicle-state-fields-zh.md)中的 `airState="1"`（已关闭）。
+
+使用用户提供的有效登录态完成了第一轮联网复测。调用只传 `airControlType="0"`，修正后的 Python SDK 自动补齐当前车辆的 `airType=1`、字符串温度 `"24"` 和时长 `"10"`。关闭请求单次提交，返回 HTTP 200、业务码 200 和服务端指令编号。同一指令先返回 1008「无数据」，随后取得 `result=0` 成功回执。两次后续车况的上报时间均晚于本次操作，空调和发动机均为关闭。该轮测试前空调已处于关闭状态，验证范围为关闭请求的参数兼容与执行回执。
+
+随后按用户要求完成开启再关闭的联网验证。开启使用 24℃、10 分钟，关闭仍只传 `airControlType="0"` 并由 SDK 补齐格式。两项各提交一次，均返回业务码 200，并各自取得匹配原指令的 `result=0` 成功回执。车辆上报的空调状态由 `"1"`（关）变为 `"0"`（开），关闭后变回 `"1"`，操作后的上报时间均晚于对应指令。最后再次读取，空调与发动机均为关闭，整个测试的发动机上报码保持 `"0"`。本次结论依据服务端回执与车辆遥测，无现场观察反馈，仅证明该车该次测试通过。其他语言完成了离线测试，未分别提交实车指令。
+
 ## 鉴权与签名
 
 生产主机为 `https://cloudrivechery.mychery.com:443`。DTSP 使用 SDK 登录态中的 `dtspUserId` 和 `sdk_token`，分别放在 `userId`、`access_token` 请求头，并附 `timestamp`、`nonce`。不会转发 NTSP 的 `Authorization` 或 `x-Rc-Pwd`。

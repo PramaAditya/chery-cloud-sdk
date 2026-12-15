@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import unittest
 import requests
 from unittest.mock import patch
@@ -12,10 +13,10 @@ CAR = {"vin": VIN, "platform": 1, "vehicleTypeId": "model", "autMethod": "1,2"}
 
 
 class DTSPTests(unittest.TestCase):
-    def test_trip_helpers_reject_ntsp_without_trip_request(self):
+    def test_trip_helpers_reject_stsp_without_trip_request(self):
         def handler(method,url,args):
             self.assertTrue(url.endswith('/list'))
-            return Response({'status':200,'data':[dict(CAR,platform=0)]})
+            return Response({'status':200,'data':[dict(CAR,platform=2)]})
         h=FakeHTTP(handler)
         c=CheryClient(config=CONFIG,http=h)
         c.session=Session(app={'accessToken':'synthetic-app'})
@@ -80,6 +81,20 @@ class DTSPTests(unittest.TestCase):
             self.assertFalse(dtsp.receipt({**base, **changes}, ticket).succeeded)
         self.assertEqual(dtsp.receipt({**base, "result": 1, "codeList": [{"code": 10}]}, ticket).status, "failed")
         self.assertTrue(dtsp.receipt(base, ticket).succeeded)
+
+    def test_dtsp_air_wire(self):
+        cases = json.loads(Path(__file__).with_name("control_vectors.json").read_text())["dtsp_air_cases"]
+        self.assertTrue(cases)
+        for row in cases:
+            with self.subTest(params=row["params"]), patch.dict(CAR, row["vehicle"]):
+                c, h = self.client({"seq": "air-seq"})
+                params = row["params"].copy()
+                ticket = c.submit_unverified("air", params, vin=VIN, allow_unverified=True)
+                self.assertEqual(params, row["params"])
+                self.assertEqual((ticket.platform, ticket.seq, len(h.calls)), (1, "air-seq", 2))
+                self.assertTrue(h.calls[-1][1].endswith("/vehicleCommand/airState"))
+                body = json.loads(h.calls[-1][2]["json"]["data"])
+                self.assertEqual(body, {"vin": VIN, "userId": "dtsp-user", **row["expected"]})
 
     def test_translation_types_and_window_modes(self):
         for mode, expected in (("0", "0"), ("1", "3"), ("2", "1"), ("3", "2")):

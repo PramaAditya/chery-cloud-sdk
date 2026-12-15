@@ -90,6 +90,10 @@ def translate(action, params):
         for key, value in params.items():
             body[mapping[key]] = value if key == "temperature" else (
                 _number(value) if key in ("airType", "airControlType") else str(_number(value)))
+        # Some DTSP vehicles reject switch-only shutdown requests (business 401).
+        if body.get("airState") == 0:
+            body.setdefault("airTemperature", "24")
+            body.setdefault("airTime", "10")
     else:
         raise UnsupportedFeature("This action is not supported by the DTSP adapter")
     return "/cheryAppControl/vehicleRemoteControl/vehicleCommand/" + suffix, body

@@ -96,6 +96,8 @@ for p in stsp_configs:
   hits.append((str(p.relative_to(ROOT)),'invalid_jetour_ntsp_config'))
 jetour_ntsp_vectors=[ROOT/p for p in ['protocol/jetour_ntsp_vectors.json','python/tests/jetour_ntsp_vectors.json','go/testdata/jetour_ntsp_vectors.json','php/tests/jetour_ntsp_vectors.json','apple/Tests/CheryVehicleSDKTests/jetour_ntsp_vectors.json','android/src/test/resources/jetour_ntsp_vectors.json','harmony/tests/jetour_ntsp_vectors.json']]
 if len({hashlib.sha256(p.read_bytes()).digest() for p in jetour_ntsp_vectors})!=1:hits.append(('jetour_ntsp_vectors.json','language_copies_differ'))
+trip_vectors=[ROOT/p for p in ['protocol/trip_vectors.json','python/tests/trip_vectors.json','go/testdata/trip_vectors.json','php/tests/trip_vectors.json','apple/Tests/CheryVehicleSDKTests/trip_vectors.json','android/src/test/resources/trip_vectors.json','harmony/tests/trip_vectors.json']]
+if any(not p.exists() for p in trip_vectors) or len({hashlib.sha256(p.read_bytes()).digest() for p in trip_vectors if p.exists()})!=1:hits.append(('trip_vectors.json','language_copies_differ'))
 for p in configs:
  d=json.loads(p.read_text())
  if set(d)!={'app_version','app_version_code','auth_base','bff_base','ntsp_base','brand','app_body_key_base64','ntsp_app_secret'}:hits.append((str(p.relative_to(ROOT)),'unexpected_protocol_config_field'))

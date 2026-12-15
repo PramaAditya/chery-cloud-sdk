@@ -210,6 +210,10 @@ final class Client {
         $data=$v['data']??null;if(is_string($data)){if(trim($data)===''){return null;}try{return json_decode($data,true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new ProtocolException('Invalid DTSP data');}}return $data;
     }
     private function submitDtsp(array $car,string $action,array $params): CommandTicket {
+        if ($action==='air' && ($params['airControlType']??null)==='0' && !array_key_exists('airType',$params)
+            && in_array($car['airType']??null,[0,1,'0','1'],true)) {
+            $params['airType']=(string)$car['airType'];
+        }
         [$path,$body]=DTSP::control($action,$params);$this->ensureSdk();$uid=self::text($this->session['sdk']['dtspUserId']??null);if($uid===''){throw new SdkException('No DTSP userId');}
         $ticket=new CommandTicket($car['vin'],'',$action,false,1);$body=['userId'=>$uid,'vin'=>$car['vin']]+$body;
         try{$data=$this->dtsp($path,$body);if(!is_array($data)||!is_string($data['seq']??null)||$data['seq']===''){throw new ProtocolException('DTSP returned no sequence');}}
@@ -277,9 +281,17 @@ final class Client {
         return new VehicleState($body);
     }
     private function tripRecord(string $kind,?string $vin): mixed {
-        $car=$this->vehicle($vin);
-        if(self::text($car['platform'])!=='1'){throw new SdkException('Trip helpers require DTSP platform=1');}
+        $cars=$this->vehicles();$matches=array_values(array_filter($cars,fn($car)=>$vin===null||($car['vin']??null)===$vin));
+        if(count($matches)!==1){throw new SdkException('Select one bound vehicle by VIN');}$car=$matches[0];
+        if(!is_string($car['vin']??null)||!preg_match('/^[A-HJ-NPR-Z0-9]{17}$/D',$car['vin'])){throw new ProtocolException('Invalid VIN');}
+        $value=$car['platform']??null;$platform=is_string($value)?$value:((is_int($value)||is_float($value))&&is_finite((float)$value)&&($value==0||$value==1)?(string)(int)$value:'');
+        if(!in_array($platform,['0','1'],true)){throw new SdkException('Trip helpers require NTSP platform=0 or DTSP platform=1');}
         $body=['vin'=>$car['vin']];
+        if($platform==='0'){
+            $path=['switchData'=>'/asd/v1/vehicle/drive/record/state','lastTime'=>'/asd/v1/vehicle/drive/record/last','lastTimeDetailed'=>'/asd/v1/vehicle/drive/record/last/detail','records'=>'/asd/v1/vehicle/drive/record'][$kind]??null;
+            if($path===null){throw new SdkException('Trip operation is not supported for NTSP platform=0');}return $this->native($path,$body);
+        }
+        if($kind==='records'){throw new SdkException('Trip week list requires NTSP platform=0');}
         if($kind==='switchData'){
             $this->ensureSdk();$user=self::text($this->session['sdk']['dtspUserId']??'');
             if($user===''){throw new SdkException('SDK session has no dtspUserId');}
@@ -290,6 +302,7 @@ final class Client {
     public function tripRecordState(?string $vin=null): mixed {return $this->tripRecord('switchData',$vin);}
     public function lastTrip(?string $vin=null): mixed {return $this->tripRecord('lastTime',$vin);}
     public function lastTripDetail(?string $vin=null): mixed {return $this->tripRecord('lastTimeDetailed',$vin);}
+    public function tripRecords(?string $vin=null): mixed {return $this->tripRecord('records',$vin);}
     public function permissions(?string $vin=null): mixed {
         $car=$this->vehicle($vin);if(self::text($car['platform'])==='2'){return $this->stspRead('/app-vehicle/v1/appVehicle/getVehFuns',$car['vin']);}$auth=[];
         foreach (explode(',',(string)($car['autMethod']??'')) as $x) {

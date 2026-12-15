@@ -158,6 +158,7 @@ try {
   assert.equal(new URL(h.calls[0].url).pathname,'/api/v1/common/mobile/sms');assert.deepEqual(decrypt(h.calls[0].body),{mobile:'00000000000',template:'register_verification_code',slideVerifyParam:{proof:'synthetic'},version:config.app_version});
   assert.deepEqual(decrypt(h.calls[1].body),{mobile:'00000000000',verificationCode:'001234',source:20,deviceModel:'Google',deviceType:'android',deviceId:device});assert.equal(c.exportSession().app.accessToken,'sms-new');assert.deepEqual(c.exportSession().sdk,{});assert(!c.exportSession().toJson().includes('001234'));
   h=fake([]);c=client(h);await assert.rejects(c.sendSmsCode('00000000000'));assert.equal(h.calls.length,1);assert.equal(c.exportSession().app.accessToken,'test-app');await assert.rejects(c.loginSms('00000000000','123'));assert.equal(h.calls.length,1);
+  const zr=(data)=>({status:200,body:JSON.stringify(data)});
   const dtspCars={status:200,body:JSON.stringify({status:200,data:[{vin,platform:1,vehicleTypeId:'type',autMethod:'1,2'}]})};
   const dtspClient=(h)=>{const cc=client(h);const ss=session();ss.sdk.dtspUserId='dtsp-test';cc.importSession(ss);cc.setControlCredential('opaque');return cc};
   for (const [method,leaf] of [['tripRecordState','switchData'],['lastTrip','lastTime'],['lastTripDetail','lastTimeDetailed']]) {
@@ -165,6 +166,17 @@ try {
     assert.deepEqual(await c[method](vin),{points:[]});
     assert.equal(new URL(h.calls[1].url).pathname,'/cheryAppData/vehicleTripRecord/'+leaf);
     assert.deepEqual(JSON.parse(JSON.parse(h.calls[1].body).data),{vin,...(leaf==='switchData'?{userId:'dtsp-test'}:{})});
+  }
+  const airCases=JSON.parse(readFileSync(new URL('./control_vectors.json',import.meta.url),'utf8')).dtsp_air_cases;
+  assert(airCases.length > 0);
+  for (const row of airCases) {
+    h=fake([zr({status:200,data:[{vin,platform:1,...row.vehicle}]}),zr({resultCode:'200',data:{seq:'air-seq'}})]);
+    c=dtspClient(h);
+    const ticket=await c.submitUnverified('air',row.params,vin,true);
+    assert.equal(ticket.seq,'air-seq');
+    assert.equal(h.calls.length,2);
+    assert(new URL(h.calls[1].url).pathname.endsWith('/vehicleCommand/airState'));
+    assert.deepEqual(JSON.parse(JSON.parse(h.calls[1].body).data),{vin,userId:'dtsp-test',...row.expected});
   }
   const mappings=[['lock',{lockType:'0'},{doorState:'0'}],['engine',{controlType:'1',times:15},{engineState:'1',engineTime:15}],['window',{controlType:'1'},{windowState:'3'}],['tailgate',{controlType:'0'},{liftgateOperateState:'0'}],['find_car',{controlType:3},{}],['air',{airControlType:'1',times:'15',temperature:'24'},{airState:1,airTime:'15',airTemperature:'24'}]];
   for(const [action,params,expected] of mappings) {
@@ -213,11 +225,10 @@ try {
   await assert.rejects(c.controls().warmPower({value:'2'}),e=>e.kind==='unsupported');assert.throws(()=>c.setControlCredential('bad\r\nvalue'));assert.equal(h.calls.length,0);assert.equal(Object.keys(ControlCatalog.all()).length,53);
   // Actor-style busy gate remains locked across awaits.
   let release;h={async request(){await new Promise(r=>{release=r});return cars}};c=client(h);const pending=c.vehicles();while(!release)await new Promise(r=>setTimeout(r,1));await assert.rejects(c.vehicles(),e=>e.kind==='busy');release();await pending;
-  const {ZhiyunClient: ZClient,ZhiyunSession: ZSession,ZhiyunCommand: ZCommand}=await import('file://'+join(dir,'Zhiyun.mjs'));
+  const {ZhiyunClient: ZClient,ZhiyunSession: ZSession,ZhiyunCommand: ZCommand,ZhiyunError: ZError}=await import('file://'+join(dir,'Zhiyun.mjs'));
   const zrows=JSON.parse(readFileSync(new URL('./zhiyun_vectors.json',import.meta.url),'utf8')).cases;
   for(const row of zrows){const p=row.params;const w=new ZCommand(row.action,p.minutes??5,p.temperature??24,p.air_type??1,p.sunroof_type).wire();assert.equal(w.instruction,row.instruction);assert.deepEqual(w.parameters,row.expected)}
   const zs=()=>{const s=new ZSession();s.deviceId='own-device';s.globalId='fixture-session';return s};
-  const zr=(data)=>({status:200,body:JSON.stringify(data)});
   const zcars=zr({resultCode:'0200',data:{vehicleList:[{vin}]}}), zaccepted=zr({resultCode:'0200',data:{result:'1',seq:'fixture-seq'}});
   const zstate=(seq,result)=>zr({resultCode:'0200',data:{vin,seq,result,msg:'fixture'}});
   h=fake([zcars,zaccepted,zstate('old','0'),zstate('fixture-seq','5'),zstate('fixture-seq','0')]);c=new ZClient(zs(),h);
@@ -258,6 +269,156 @@ try {
   h=fake([zr({resultCode:'0200',data:{vehicleList:[{vin:'wrong'}]}})]);c=new ZClient(zs(),h);await assert.rejects(c.permissions(vin),e=>e.kind==='invalid_input');assert.equal(h.calls.length,1);
   h=fake([zr({resultCode:'0200',data:{vehicleList:[{vin},{vin}]}})]);c=new ZClient(zs(),h);await assert.rejects(c.permissions(vin),e=>e.kind==='invalid_input');assert.equal(h.calls.length,1);
   h=fake([zr({resultCode:'0200',data:{vehicleList:[{vin}]}}),zr({resultCode:'0200',data:[]})]);c=new ZClient(zs(),h);await assert.rejects(c.permissions(vin),e=>e.kind==='protocol');assert.equal(h.calls.length,2);
+  // Service973 reads require a fresh unique service900 binding and preserve the raw date tree.
+  const tripVector=JSON.parse(readFileSync(new URL('./trip_vectors.json',import.meta.url),'utf8'));
+  const tripVin=tripVector.vin, tripFixture=tripVector.zhiyun;
+  const tripSession=()=>{const s=new ZSession();s.deviceId='synthetic-trip-device';s.globalId=tripFixture.global_id;return s};
+  const tripCars=(rows=[tripFixture.vehicle])=>zr({resultCode:'0200',data:{vehicleList:rows}});
+  const tripOK=data=>zr({resultCode:'0200',globalId:'outer-global-must-not-be-returned',data});
+  const tripCalls=(http,services)=>{
+    assert.deepEqual(http.calls.map(call=>JSON.parse(call.body).serviceType),services);
+    for(const call of http.calls){
+      const wire=JSON.parse(call.body);
+      assert.equal(call.method,'POST');assert.equal(call.url,'https://cloudrivechery.mychery.com/cheryT15/app/command.do');
+      assert.deepEqual(call.headers,{'Content-Type':'application/json','Accept':'application/json','User-Agent':'Android Device'});
+      assert.equal(call.timeout,65000);assert.equal(wire.version,'0300');assert.equal(wire.businessId,'100');
+      assert.equal(wire.globalId,tripFixture.global_id);assert.match(wire.requestId,/^[a-f0-9]{32}$/);
+      assert.deepEqual(Object.keys(wire).sort(),['businessId','data','globalId','requestId','serviceType','version']);
+      assert(['900','973'].includes(wire.serviceType));if(wire.serviceType==='900')assert.deepEqual(wire.data,{});
+    }
+  };
+  const tripBefore=JSON.stringify(tripVector);
+  h=fake([tripCars(),tripOK(tripFixture.data)]);c=new ZClient(tripSession(),h);
+  assert.equal(h.calls.length,0);assert.equal(c.exportSession().globalId,tripFixture.global_id);assert.equal(h.calls.length,0);
+  let trips=await c.tripRecords(tripVin);assert.deepEqual(trips,tripFixture.data);
+  assert.equal(JSON.stringify(tripVector),tripBefore);assert(!JSON.stringify(trips).includes(tripFixture.global_id));
+  assert(!JSON.stringify(trips).includes('outer-global-must-not-be-returned'));
+  tripCalls(h,['900','973']);assert.deepEqual(JSON.parse(h.calls[1].body).data,tripFixture.default_request);
+  for(const cursor of [tripFixture.cursor_request.searchDateId,'x'.repeat(128),'opaque:/?=&!']){
+    h=fake([tripCars(),tripOK(tripFixture.data)]);c=new ZClient(tripSession(),h);
+    assert.deepEqual(await c.tripRecords(tripVin,cursor),tripFixture.data);tripCalls(h,['900','973']);
+    assert.deepEqual(JSON.parse(h.calls[1].body).data,{vin:tripVin,searchDateId:cursor});
+  }
+  for(const flag of ['0','1',null,false,'unknown']){
+    h=fake([tripCars([{...tripFixture.vehicle,dateList:[],is_tracks_open:flag,tripSwitchStatus:flag}]),tripOK(tripFixture.data)]);
+    c=new ZClient(tripSession(),h);assert.deepEqual(await c.tripRecords(tripVin),tripFixture.data);tripCalls(h,['900','973']);
+  }
+  for(const raw of [tripFixture.valid_empty_data,tripFixture.valid_optional_lists,
+    ...[null,[],{},'opaque-points',0,false].map(points=>({dateList:[{list:[{points,unknown:{retain:true}}]}],extra:['preserved']}))]){
+    h=fake([tripCars(),tripOK(raw)]);c=new ZClient(tripSession(),h);assert.deepEqual(await c.tripRecords(tripVin),raw);tripCalls(h,['900','973']);
+  }
+  h=fake([tripCars(),tripOK(tripFixture.data),tripCars(),tripOK(tripFixture.valid_empty_data)]);c=new ZClient(tripSession(),h);
+  trips=await c.tripRecords(tripVin);trips.dateList.length=0;
+  assert.deepEqual(await c.tripRecords(tripVin),tripFixture.valid_empty_data);tripCalls(h,['900','973','900','973']);
+  h=fake([]);c=new ZClient(tripSession(),h);
+  for(const badVin of ['',tripVin.toLowerCase(),' '+tripVin,tripVin+' ','I'.repeat(17),'O'.repeat(17),'Q'.repeat(17),'１'.repeat(17),null,123,true]){
+    await assert.rejects(c.tripRecords(badVin),error=>error instanceof ZError&&error.kind==='invalid_input');
+  }
+  for(const cursor of [null,123,true,' ','has space','\n','\r','\t','\x7f','非ASCII','x'.repeat(129)]){
+    await assert.rejects(c.tripRecords(tripVin,cursor),error=>error instanceof ZError&&error.kind==='invalid_input');
+  }
+  assert.equal(h.calls.length,0);
+  for(const rows of [[],[{vin:'LVVTEST0000000002'}],[tripFixture.vehicle,tripFixture.vehicle]]){
+    h=fake([tripCars(rows)]);c=new ZClient(tripSession(),h);
+    await assert.rejects(c.tripRecords(tripVin),error=>error instanceof ZError&&error.kind==='invalid_input');tripCalls(h,['900']);
+  }
+  for(const raw of [null,[],{},...['wrong',false,1].map(item=>({vehicleList:[item]})),{vehicleList:null},{vehicleList:{}},
+    {vehicleList:[null]},{vehicleList:[[]]}]){
+    h=fake([zr({resultCode:'0200',data:raw})]);c=new ZClient(tripSession(),h);
+    await assert.rejects(c.tripRecords(tripVin),error=>error instanceof ZError&&error.kind==='protocol');tripCalls(h,['900']);
+  }
+  for(const raw of [...tripFixture.malformed_data,'{"dateList":[]}',{dateList:[[]]},{dateList:[1]},
+    {dateList:[{list:[[]]}]},{dateList:[{list:[false]}]},{dateList:[{list:[1]}]}]){
+    h=fake([tripCars(),tripOK(raw)]);c=new ZClient(tripSession(),h);
+    await assert.rejects(c.tripRecords(tripVin),error=>error instanceof ZError&&error.kind==='protocol');tripCalls(h,['900','973']);
+  }
+  for(const service of ['900','973'])for(const code of ['0204','0406','0811']){
+    const failure=zr({resultCode:code,resultMsg:'synthetic trip refusal'});
+    h=fake(service==='900'?[failure]:[tripCars(),failure]);c=new ZClient(tripSession(),h);
+    await assert.rejects(c.tripRecords(tripVin),error=>error instanceof ZError&&error.kind==='service'&&error.code===code&&error.serverMessage==='synthetic trip refusal');
+    tripCalls(h,service==='900'?['900']:['900','973']);
+    assert.equal(c.exportSession().globalId,code==='0406'?'':tripFixture.global_id);
+    if(code==='0406'){const count=h.calls.length;await assert.rejects(c.tripRecords(tripVin),error=>error.kind==='authentication');assert.equal(h.calls.length,count)}
+  }
+  for(const service of ['900','973'])for(const failure of [{status:503,body:'synthetic HTTP failure'},
+    {status:200,body:'not JSON'},zr(null),zr([]),zr({}),zr({resultCode:200}),zr({resultCode:''})]){
+    h=fake(service==='900'?[failure]:[tripCars(),failure]);c=new ZClient(tripSession(),h);
+    await assert.rejects(c.tripRecords(tripVin),error=>error instanceof ZError&&error.kind===(failure.status===503?'http':'protocol'));
+    tripCalls(h,service==='900'?['900']:['900','973']);
+  }
+  for(const replies of [[],[tripCars()]]){
+    const services=replies.length===0?['900']:['900','973'];
+    h=fake(replies);c=new ZClient(tripSession(),h);await assert.rejects(c.tripRecords(tripVin));
+    tripCalls(h,services);
+  }
+  let releaseTrip;
+  h={calls:[],async request(method,url,headers,body,timeout){
+    this.calls.push({method,url,headers,body,timeout});if(JSON.parse(body).serviceType==='900')return tripCars();
+    await new Promise(resolve=>{releaseTrip=resolve});return tripOK(tripFixture.data);
+  }};
+  c=new ZClient(tripSession(),h);const pendingTrip=c.tripRecords(tripVin);
+  while(!releaseTrip)await new Promise(resolve=>setTimeout(resolve,1));
+  await assert.rejects(c.tripRecords(tripVin),error=>error.kind==='busy');tripCalls(h,['900','973']);releaseTrip();
+  assert.deepEqual(await pendingTrip,tripFixture.data);
+  // Chery NTSP uses the existing signed transport and its own raw response shapes.
+  const ntspTrips=tripVector.ntsp;
+  const ntspTripMethods=[['tripRecordState','state'],['lastTrip','last'],['lastTripDetail','detail'],['tripRecords','week']];
+  const ntspTripCars=platform=>zr({status:200,data:[{vin:tripVin,platform,tripSwitchStatus:'0',permissions:[]}]});
+  const ntspTripOK=(raw,encoded=false)=>zr({code:'000000',body:encoded?JSON.stringify(raw):raw});
+  const ntspTripCalls=(http,key)=>{
+    assert.equal(http.calls.length,2);assert.equal(http.calls[0].method,'GET');
+    assert.equal(new URL(http.calls[0].url).pathname,'/web/chery/car-service/v2/car-manage/list');
+    const call=http.calls[1];assert.equal(call.method,'POST');
+    assert.equal(call.url,config.ntsp_base.replace(/\/+$/,'')+ntspTrips.routes[key]);
+    assert.deepEqual(JSON.parse(call.body),ntspTrips.request);
+    assert.equal(call.headers.userId,'test-user');assert.equal(call.headers.Authorization,'test-sdk');
+    assert.equal(call.headers['x-App-Id'],config.brand);assert.equal(call.headers.access_token,undefined);
+    assert(!('dtspUserId' in JSON.parse(call.body)));assert.equal(call.headers['x-Rc-Pwd'],undefined);
+    const canonical='vin='+tripVin+'&secretKey='+config.ntsp_app_secret+'&nonce='+call.headers.nonce+
+      '&timestamp='+call.headers.timestamp+'&x-App-Id='+config.brand;
+    assert.equal(call.headers.sign,createHmac('sha256',config.ntsp_app_secret).update(canonical).digest('base64').toUpperCase());
+  };
+  for(const [method,key] of ntspTripMethods)for(const platform of [0,'0'])for(const encoded of [false,true]){
+    h=fake([ntspTripCars(platform),ntspTripOK(ntspTrips.data[key],encoded)]);c=client(h);
+    assert.equal(c.exportSession().sdk.dtspUserId,undefined);
+    assert.deepEqual(await c[method](tripVin),ntspTrips.data[key]);ntspTripCalls(h,key);
+  }
+  for(const [method,key] of ntspTripMethods)for(const raw of [null,[],{points:null,unknown:['retained']},
+    [{lat:'0.000000',lon:'0.000001',extra:{keep:true}}]]){
+    h=fake([ntspTripCars(0),ntspTripOK(raw)]);c=client(h);
+    assert.deepEqual(await c[method](),raw);ntspTripCalls(h,key);
+  }
+  for(const [method,key] of ntspTripMethods){
+    for(const platform of [2,'2',null,undefined,3,'garbage',true,false]){
+      h=fake([ntspTripCars(platform)]);c=client(h);
+      await assert.rejects(c[method](tripVin),error=>error.kind==='unsupported');assert.equal(h.calls.length,1);
+    }
+    for(const failure of [zr({code:'A00088',msg:'synthetic trip refusal',body:[]}),
+      {status:503,body:''},{status:401,body:''},{status:200,body:'invalid JSON'},
+      zr({code:'000000',body:'invalid inner JSON'})]){
+      h=fake([ntspTripCars(0),failure]);c=client(h);
+      await assert.rejects(c[method](tripVin),error=>failure.body.includes('A00088')?
+        error.kind==='business'&&error.code==='A00088':error.kind===(failure.status===503?'http':failure.status===401?'authentication':'protocol'));
+      ntspTripCalls(h,key);
+    }
+    h=fake([ntspTripCars(0)]);c=client(h);await assert.rejects(c[method](tripVin));ntspTripCalls(h,key);
+    for(const rows of [[],[{vin:'LVVTEST0000000002',platform:0}],[{vin:tripVin,platform:0},{vin:tripVin,platform:0}]]){
+      h=fake([zr({status:200,data:rows})]);c=client(h);
+      await assert.rejects(c[method](tripVin),error=>error.kind==='invalidInput');assert.equal(h.calls.length,1);
+    }
+  }
+  for(const platform of [1,'1']){
+    h=fake([ntspTripCars(platform)]);c=dtspClient(h);
+    await assert.rejects(c.tripRecords(tripVin),error=>error.kind==='unsupported');assert.equal(h.calls.length,1);
+    for(const [method,leaf] of [['tripRecordState','switchData'],['lastTrip','lastTime'],['lastTripDetail','lastTimeDetailed']]){
+      h=fake([ntspTripCars(platform),zr({resultCode:'200',data:JSON.stringify({points:[],unknown:'DTSP preserved'})})]);c=dtspClient(h);
+      assert.deepEqual(await c[method](tripVin),{points:[],unknown:'DTSP preserved'});assert.equal(h.calls.length,2);
+      assert.equal(new URL(h.calls[1].url).pathname,'/cheryAppData/vehicleTripRecord/'+leaf);
+      assert.deepEqual(JSON.parse(JSON.parse(h.calls[1].body).data),{vin:tripVin,...(leaf==='switchData'?{userId:'dtsp-test'}:{})});
+      assert.equal(h.calls[1].headers.userId,'dtsp-test');assert.equal(h.calls[1].headers.access_token,'test-sdk');
+      assert.equal(h.calls[1].headers.Authorization,undefined);assert.equal(h.calls[1].headers['x-Rc-Pwd'],undefined);
+    }
+  }
   // Explicit-VIN NTSP bridge: valid session, no vehicle-list lookup or platform override.
   h=fake([{status:200,body:JSON.stringify({code:'000000',body:{vin,electricitySurplus:'80'}})}]);c=client(h);
   const explicitParams={vin,fixture:1};const explicitBefore=JSON.stringify(explicitParams);

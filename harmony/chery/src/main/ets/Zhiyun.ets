@@ -3,7 +3,7 @@ import { ZhiyunResponses } from './ZhiyunResponses';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
-import { HTTPTransport, NativeHTTPTransport, JsonObject, ProtocolCrypto, object, str } from './Protocol';
+import { HTTPTransport, NativeHTTPTransport, JsonObject, ProtocolCrypto, CheryError, object, str } from './Protocol';
 
 export class ZhiyunError extends Error {
   kind: string; code: string; serverMessage: string;
@@ -102,6 +102,38 @@ export class ZhiyunClient {
     if (!Array.isArray(d['vehicleList'])) { throw new ZhiyunError('protocol'); } return d['vehicleList'] as JsonObject[];
   }
   async vehicles(): Promise<JsonObject[]> { this.begin(); try { return await this.cars(); } finally { this.active = false; } }
+  /** Reads the original service973 date tree after a fresh, unique current-account binding check. */
+  async tripRecords(vin: string, searchDateId: string = ''): Promise<JsonObject> {
+    this.begin(); try {
+      if (typeof vin !== 'string' || !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) || typeof searchDateId !== 'string' ||
+        (searchDateId !== '' && !/^[\x21-\x7e]{1,128}$/.test(searchDateId))) { throw new ZhiyunError('invalid_input'); }
+      const cars = await this.cars(); let matches = 0;
+      cars.forEach((car: JsonObject) => {
+        if (car === null || typeof car !== 'object' || Array.isArray(car)) { throw new ZhiyunError('protocol'); }
+        if (car['vin'] === vin) { matches++; }
+      });
+      if (matches !== 1) { throw new ZhiyunError('invalid_input'); }
+      const raw = (await this.call('973', { 'vin': vin, 'searchDateId': searchDateId }))['data'];
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) { throw new ZhiyunError('protocol'); }
+      const data = raw as JsonObject;
+      if (!Array.isArray(data['dateList'])) { throw new ZhiyunError('protocol'); }
+      (data['dateList'] as Object[]).forEach((item: Object) => {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) { throw new ZhiyunError('protocol'); }
+        const day = item as JsonObject; const list = day['list'];
+        if (list === undefined || list === null) { return; }
+        if (!Array.isArray(list)) { throw new ZhiyunError('protocol'); }
+        (list as Object[]).forEach((trip: Object) => {
+          if (trip === null || typeof trip !== 'object' || Array.isArray(trip)) { throw new ZhiyunError('protocol'); }
+        });
+      });
+      return data;
+    } catch (error) {
+      if (error instanceof ZhiyunError) { throw error; }
+      if (error instanceof SyntaxError || (error instanceof CheryError && error.kind === 'protocol')) { throw new ZhiyunError('protocol'); }
+      if (error instanceof Error) { throw error; }
+      throw new ZhiyunError('protocol');
+    } finally { this.active = false; }
+  }
   async vehicleState(vin: string): Promise<JsonObject> { this.begin(); try { if (!vin) { throw new ZhiyunError('invalid_input'); } return object((await this.call('911', { 'vin': vin }))['data']); } finally { this.active = false; } }
   async permissions(vin: string): Promise<JsonObject> {
     this.begin(); try {

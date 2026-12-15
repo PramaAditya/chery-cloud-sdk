@@ -1,0 +1,13 @@
+{
+  "state_file": "~/.local/state/chery-mcp/operations.sqlite3",
+  "profiles": {
+    "car": {
+      "provider": "chery",
+      "session_file": "car.session.enc",
+      "passphrase_env": "CHERY_MCP_PASSPHRASE",
+      "allow_control": false,
+      "allow_location": false,
+      "allowed_vins": []
+    }
+  }
+}

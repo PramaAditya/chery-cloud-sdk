@@ -154,6 +154,26 @@ public actor ZhiyunClient {
     guard let cars = value["data"]["vehicleList"].array else { throw CheryError.protocolError }
     return cars
   }
+  /// Reads the original service 973 data after confirming the current session's vehicle.
+  /// Points, units and unknown fields remain unchanged; this never enables trip recording.
+  public func tripRecords(vin: String, searchDateId: String = "") async throws -> JSON {
+    try begin(); defer { active = false }
+    guard vin.utf8.count == 17, vin.range(of: "^[A-HJ-NPR-Z0-9]{17}$", options: .regularExpression) != nil,
+          searchDateId.utf8.count <= 128,
+          searchDateId.unicodeScalars.allSatisfy({ (33...126).contains($0.value) }) else { throw CheryError.invalidInput }
+    let vehicles = try await call("900", [:])["data"]["vehicleList"]
+    guard let cars = vehicles.array, cars.allSatisfy({ $0.object != nil }) else { throw CheryError.protocolError }
+    guard cars.filter({ $0["vin"] == .string(vin) }).count == 1 else { throw CheryError.invalidInput }
+    let data = try await call("973", ["vin": .string(vin), "searchDateId": .string(searchDateId)])["data"]
+    guard data.object != nil, let days = data["dateList"].array else { throw CheryError.protocolError }
+    for day in days {
+      guard day.object != nil else { throw CheryError.protocolError }
+      if day["list"] != .null {
+        guard let trips = day["list"].array, trips.allSatisfy({ $0.object != nil }) else { throw CheryError.protocolError }
+      }
+    }
+    return data
+  }
   /// Original App net969 actually sends serviceType 972. No legacy fallback/retry.
   public func permissions(vin: String) async throws -> JSON {
     try begin(); defer { active = false }

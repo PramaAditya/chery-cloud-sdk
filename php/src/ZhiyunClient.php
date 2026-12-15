@@ -29,7 +29,7 @@ final class ZhiyunClient {
     public function acknowledgeVehicleChecked(): void {$this->blocked=false;$this->ticket=null;}
     private static function phone(string $v):void{if(!preg_match('/^[0-9]{11}$/D',$v)){throw new ZhiyunException('invalid_input');}}
     private static function code(string $v):void{if(!preg_match('/^[0-9]{4,8}$/D',$v)){throw new ZhiyunException('invalid_input');}}
-    private function call(string $service,array $data,bool $auth=false,bool $requireObjectData=false):array {
+    private function call(string $service,array $data,bool $auth=false,bool $requireObjectData=false,?callable $dataValidator=null):array {
         if(!$auth && $this->session['global_id']===''){throw new ZhiyunException('authentication');}
         $body=json_encode(['requestId'=>bin2hex(random_bytes(16)),'version'=>'0300','businessId'=>'100','globalId'=>$auth?'':$this->session['global_id'],'serviceType'=>$service,'data'=>(object)$data],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
         $r=$this->http->request('POST',self::URL,['Content-Type'=>'application/json','Accept'=>'application/json','User-Agent'=>'Android Device'],$body,65);
@@ -37,7 +37,7 @@ final class ZhiyunClient {
         try{$v=json_decode($r['body'],true,512,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new ZhiyunException('protocol');}
         if(!is_array($v)||!is_string($v['resultCode']??null)||$v['resultCode']===''){throw new ZhiyunException('protocol');}
         if($v['resultCode']!=='0200'){if($v['resultCode']==='0406'){$this->session['global_id']='';}throw new ZhiyunException('service',$v['resultCode'],(string)($v['resultMsg']??''));}
-        if($requireObjectData){$decoded=json_decode($r['body']);if(!is_object($decoded)||!is_object($decoded->data??null)){throw new ZhiyunException('protocol');}}return $v;
+        if($requireObjectData){$decoded=json_decode($r['body']);if(!$decoded instanceof \stdClass||!($decoded->data??null) instanceof \stdClass){throw new ZhiyunException('protocol');}if($dataValidator!==null){$dataValidator($decoded->data);}}return $v;
     }
     public function sendLoginCode(string $phone):void{self::phone($phone);$this->call('920',['appName'=>'0','telephone'=>$phone,'type'=>'7'],true);}
     public function sendDeviceCode(string $phone):void{self::phone($phone);$this->call('107',['appName'=>'0','loginName'=>$phone,'loginMethod'=>'2'],true);}
@@ -49,6 +49,22 @@ final class ZhiyunClient {
         if(!is_string($v['globalId']??null)||$v['globalId']===''){throw new ZhiyunException('protocol');}$this->session['global_id']=$v['globalId'];
     }
     public function vehicles():array{$v=$this->call('900',[]);if(!is_array($v['data']['vehicleList']??null)||!array_is_list($v['data']['vehicleList'])){throw new ZhiyunException('protocol');}return $v['data']['vehicleList'];}
+    /** Reads the raw trip tree; searchDateId is an opaque OEM cursor, including empty. */
+    public function tripRecords(string $vin,mixed $searchDateId=''):array {
+        if(!preg_match('/^[A-HJ-NPR-Z0-9]{17}$/D',$vin)||!is_string($searchDateId)||strlen($searchDateId)>128||($searchDateId!==''&&preg_match('/^[\x21-\x7e]+$/D',$searchDateId)!==1)){throw new ZhiyunException('invalid_input');}
+        $matches=0;foreach($this->vehicles() as $car){if(is_array($car)&&($car['vin']??null)===$vin){$matches++;}}
+        if($matches!==1){throw new ZhiyunException('invalid_input');}
+        $value=$this->call('973',['vin'=>$vin,'searchDateId'=>$searchDateId],false,true,static function(\stdClass $data):void{
+            if(!is_array($data->dateList??null)){throw new ZhiyunException('protocol');}
+            foreach($data->dateList as $day){
+                if(!$day instanceof \stdClass){throw new ZhiyunException('protocol');}
+                if(($day->list??null)!==null){
+                    if(!is_array($day->list)){throw new ZhiyunException('protocol');}
+                    foreach($day->list as $trip){if(!$trip instanceof \stdClass){throw new ZhiyunException('protocol');}}
+                }
+            }
+        });return $value['data'];
+    }
     public function permissions(string $vin):array {
         if(trim($vin)===''){throw new ZhiyunException('invalid_input');}
         $matches=[];foreach($this->vehicles() as $car){if(is_array($car)&&($car['vin']??null)===$vin){$matches[]=$car;}}

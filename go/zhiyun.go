@@ -221,6 +221,7 @@ func zyObject(v any) map[string]any { m, _ := v.(map[string]any); return m }
 var zyPhone = regexp.MustCompile(`^[0-9]{11}$`)
 var zyCode = regexp.MustCompile(`^[0-9]{4,8}$`)
 var zyPIN = regexp.MustCompile(`^[0-9]+$`)
+var zyVIN = regexp.MustCompile(`^[A-HJ-NPR-Z0-9]{17}$`)
 
 func (c *ZhiyunClient) SendLoginCode(ctx context.Context, phone string) error {
 	c.mu.Lock()
@@ -293,6 +294,64 @@ func (c *ZhiyunClient) Vehicles(ctx context.Context) ([]map[string]any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.vehicles(ctx)
+}
+
+// TripRecords reads the OEM trip tree for an explicitly selected, uniquely bound
+// VIN. searchDateId is an opaque OEM cursor; an empty string requests the initial tree.
+func (c *ZhiyunClient) TripRecords(ctx context.Context, vin, searchDateId string) (map[string]any, error) {
+	if !zyVIN.MatchString(vin) || len(searchDateId) > 128 {
+		return nil, zyError("invalid_input")
+	}
+	for i := range searchDateId {
+		if searchDateId[i] < 33 || searchDateId[i] > 126 {
+			return nil, zyError("invalid_input")
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cars, e := c.vehicles(ctx)
+	if e != nil {
+		return nil, e
+	}
+	matches := 0
+	for _, car := range cars {
+		if car["vin"] == vin {
+			matches++
+		}
+	}
+	if matches != 1 {
+		return nil, zyError("invalid_input")
+	}
+	value, e := c.call(ctx, "973", map[string]any{"vin": vin, "searchDateId": searchDateId}, false)
+	if e != nil {
+		return nil, e
+	}
+	data, ok := value["data"].(map[string]any)
+	if !ok || data == nil {
+		return nil, zyError("protocol")
+	}
+	dates, ok := data["dateList"].([]any)
+	if !ok {
+		return nil, zyError("protocol")
+	}
+	for _, rawDay := range dates {
+		day, ok := rawDay.(map[string]any)
+		if !ok || day == nil {
+			return nil, zyError("protocol")
+		}
+		if rawTrips := day["list"]; rawTrips != nil {
+			trips, ok := rawTrips.([]any)
+			if !ok {
+				return nil, zyError("protocol")
+			}
+			for _, rawTrip := range trips {
+				if trip, ok := rawTrip.(map[string]any); !ok || trip == nil {
+					return nil, zyError("protocol")
+				}
+			}
+		}
+	}
+	return data, nil
 }
 func (c *ZhiyunClient) VehicleState(ctx context.Context, vin string) (map[string]any, error) {
 	c.mu.Lock()

@@ -446,8 +446,18 @@ public actor CheryClient {
     try begin()
     defer { active = false }
     let car = try await vehicle(vin)
-    guard car["platform"].text == "1" else { throw CheryError.unsupported }
     var body: [String: JSON] = ["vin": car["vin"]]
+    switch car["platform"] {
+    case .string("0"), .number(0):
+      let paths = ["switchData":"/asd/v1/vehicle/drive/record/state",
+        "lastTime":"/asd/v1/vehicle/drive/record/last", "lastTimeDetailed":"/asd/v1/vehicle/drive/record/last/detail",
+        "record":"/asd/v1/vehicle/drive/record"]
+      guard let path = paths[kind] else { throw CheryError.unsupported }
+      return try await native(path, body)
+    case .string("1"), .number(1):
+      guard kind != "record" else { throw CheryError.unsupported }
+    default: throw CheryError.unsupported
+    }
     if kind == "switchData" {
       try await ensureSDK()
       guard let user = session.sdk["dtspUserId"], !user.text.isEmpty else { throw CheryError.authentication }
@@ -458,6 +468,8 @@ public actor CheryClient {
   public func tripRecordState(vin: String? = nil) async throws -> JSON { try await tripRecord("switchData", vin: vin) }
   public func lastTrip(vin: String? = nil) async throws -> JSON { try await tripRecord("lastTime", vin: vin) }
   public func lastTripDetail(vin: String? = nil) async throws -> JSON { try await tripRecord("lastTimeDetailed", vin: vin) }
+  /// NTSP's original weekly record response; DTSP has no evidenced equivalent.
+  public func tripRecords(vin: String? = nil) async throws -> JSON { try await tripRecord("record", vin: vin) }
   public func state(vin: String? = nil) async throws -> JSON {
     try begin()
     defer { active = false }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -35,6 +37,63 @@ func TestDTSPMappings(t *testing.T) {
 		}
 	}
 }
+func TestDTSPAirWire(t *testing.T) {
+	raw, err := os.ReadFile("testdata/control_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct{ Vehicle, Params, Expected map[string]any } `json:"dtsp_air_cases"`
+	}
+	if err = decode(raw, &fixture); err != nil || len(fixture.Cases) == 0 {
+		t.Fatal("DTSP air vectors", err)
+	}
+	for i, row := range fixture.Cases {
+		calls := 0
+		c, err := NewClient(Options{HTTP: fakeHTTP(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if strings.HasSuffix(r.URL.Path, "/car-manage/list") {
+				row.Vehicle["vin"], row.Vehicle["platform"] = testVIN, 1
+				car, err := compact(row.Vehicle)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return response(200, `{"status":200,"data":[`+string(car)+`]}`), nil
+			}
+			if !strings.HasSuffix(r.URL.Path, "/vehicleCommand/airState") {
+				t.Fatal(r.URL.Path)
+			}
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var env struct{ Data string }
+			if err = decode(raw, &env); err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]any
+			if err = decode([]byte(env.Data), &body); err != nil {
+				t.Fatal(err)
+			}
+			row.Expected["userId"], row.Expected["vin"] = "dtsp-test", testVIN
+			if !reflect.DeepEqual(body, row.Expected) {
+				t.Errorf("case %d: got %#v want %#v", i, body, row.Expected)
+			}
+			return response(200, `{"resultCode":"200","data":{"seq":"air-seq"}}`), nil
+		})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.ImportSession(Session{Version: 1, App: map[string]any{"accessToken": "app"}, SDK: map[string]any{"sdk_token": "sdk-token", "userId": "test-user", "dtspUserId": "dtsp-test"}}); err != nil {
+			t.Fatal(err)
+		}
+		ticket, err := c.Controls().Air(context.Background(), testVIN, row.Params, true)
+		if err != nil || ticket.Seq != "air-seq" || calls != 2 {
+			t.Fatal("DTSP climate submit", i, calls, err)
+		}
+	}
+}
+
 func TestDTSPStateControlAndReceipt(t *testing.T) {
 	calls := 0
 	fail := false

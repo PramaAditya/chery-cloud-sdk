@@ -98,6 +98,8 @@ echo "PASS: $count total control checks\n";
 
 require __DIR__.'/dtsp.php';
 require __DIR__.'/zhiyun.php';
+require_once __DIR__.'/zhiyun_trips.php';
+require_once __DIR__.'/chery_trips.php';
 require __DIR__.'/energy.php';
 require __DIR__.'/zhiyun_responses.php';
 require __DIR__.'/capabilities.php';
@@ -139,8 +141,7 @@ foreach($featureCases as $row){$before=json_encode($row);$out=\CheryVehicleSDK\V
 echo "Channel-separated feature checks passed\n";
 
 require __DIR__.'/jetour_stsp.php';
+require __DIR__.'/jetour_ntsp_controls.php';
+require_once __DIR__.'/jetour_ntsp_catalog.php';
 
 require __DIR__.'/jetour_account.php';
-
-require_once __DIR__.'/jetour_ntsp_controls.php';
-require_once __DIR__.'/jetour_ntsp_catalog.php';

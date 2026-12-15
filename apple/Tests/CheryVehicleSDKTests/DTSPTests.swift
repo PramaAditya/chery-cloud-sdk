@@ -2,6 +2,33 @@ import XCTest
 @testable import CheryVehicleSDK
 
 final class DTSPTests: XCTestCase {
+  func testDTSPAirWire() async throws {
+    let url = try XCTUnwrap(Bundle.module.url(forResource: "control_vectors", withExtension: "json"))
+    let vectors = try JSONDecoder().decode(JSON.self, from: Data(contentsOf: url))
+    let rows = try XCTUnwrap(vectors["dtsp_air_cases"].array)
+    XCTAssertFalse(rows.isEmpty)
+    for row in rows {
+      var car = try XCTUnwrap(row["vehicle"].object)
+      car["platform"] = .number(1)
+      car["vin"] = .string(vin)
+      let list = try JSONEncoder().encode(JSON.object(["status": .number(200), "data": .array([.object(car)])]))
+      let h = FakeHTTP([fixture(String(decoding: list, as: UTF8.self)),
+                        fixture(#"{"resultCode":"200","data":{"seq":"air-seq"}}"#)])
+      let c = try await client(h)
+      let ticket = try await c.submitUnverified(action: "air", params: XCTUnwrap(row["params"].object), vin: vin, allowUnverified: true)
+      XCTAssertEqual(ticket.seq, "air-seq")
+      let count = await h.count()
+      XCTAssertEqual(count, 2)
+      let path = await h.path(1)
+      XCTAssertTrue(path.hasSuffix("/vehicleCommand/airState"))
+      let envelope = try JSON.parse(await h.body(1)!)
+      var expected = try XCTUnwrap(row["expected"].object)
+      expected["userId"] = .string("dtsp-user")
+      expected["vin"] = .string(vin)
+      XCTAssertEqual(try JSON.parse(envelope["data"].text), .object(expected))
+    }
+  }
+
   func testTripReadRoutes() async throws {
     for leaf in ["switchData", "lastTime", "lastTimeDetailed"] {
       let h = FakeHTTP([cars, fixture("{\"resultCode\":\"200\",\"data\":{\"points\":[]}}")])

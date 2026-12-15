@@ -2,6 +2,8 @@
 
 面向奇瑞汽车、智云互联、奇瑞 QQ 和捷途 的非官方云端协议 SDK，提供 **Python、Go、PHP、Swift、Kotlin、ArkTS 六端实现**。当前公开版为 **v0.17.4**。
 
+新增 [Java 17+ 独立 JAR 封装](java/README.md)和 [MCP / Agent 适配器](mcp/README.md)。MCP 默认只读，本地配置可开启车控；两者均不包含蓝牙钥匙。当前 main 同步智云与奇瑞 NTSP 行程查询、DTSP 空调关闭参数修复，沿用现有版本标识，本次未创建新标签。
+
 本版新增捷途 NTSP 正常车控密码验证、内存凭证、固定三项控制与完整目录调用：六端覆盖53个动作、47条路径，包含未实测功能。原STSP调用保持兼容。使用方式见[捷途NTSP接入](docs/jetour-ntsp.md)，验证范围与停机A08980、电源语义等已知问题见[v0.17.4说明](docs/release-v0.17.4.md)。
 
 众人拾柴火焰高。欢迎一起补协议、修问题、完善文档。如果这个项目对你有帮助，欢迎点个 **⭐ Star**，让更多有需要的人找到它。
@@ -22,13 +24,13 @@
 | 车辆与权限 | 车辆列表、账号角色、控制权限及车型功能证据，见[权限与车型能力](docs/vehicle-capabilities.md) |
 | 车辆状态 | 油量、电量、续航、里程、门窗等原始与规范字段，见[车辆状态 JSON 中文对照](docs/vehicle-state-fields-zh.md) |
 | 胎压与电瓶 | 胎压、胎温、告警、12V 电瓶状态，见[车辆健康状态](docs/vehicle-health.md) |
-| 云端车控 | 门锁、车窗、空调、发动机、寻车；座椅、天窗、尾门及充电等按协议与车型能力区分，见[控制目录](docs/vehicle-controls.md)、[STSP 常用控制](docs/stsp.md)、[STSP 高级功能](docs/stsp-features.md) |
+| 云端车控 | 门锁、车窗、空调、发动机、寻车；座椅、天窗、尾门及充电等按协议与车型能力区分，见[控制目录](docs/vehicle-controls.md)、[DTSP 空调关闭](docs/dtsp.md#关闭空调)、[STSP 常用控制](docs/stsp.md)、[STSP 高级功能](docs/stsp-features.md) |
 | 执行回执 | 区分已受理、执行中、成功、失败与结果未知，保留服务端错误说明，见[回执错误说明](docs/control-result-messages.md) |
 | 智云互联 | 独立登录态、设备验证、车况、控制和规范返回，见[智云接入](docs/zhiyun.md)、[智云返回规范](docs/zhiyun-responses.md) |
 | 奇瑞 QQ | 登录、车主车辆发现、显式 VIN、控制和预约充电，见[QQ 登录](docs/qq-login.md)、[车辆发现](docs/qq-vehicles.md)、[车控](docs/qq-controls.md)、[充电](docs/qq-charging.md) |
 | 捷途 | SDK 会话、绑定与分享车辆列表、车况与权限查询，见[捷途 STSP 接入](docs/jetour-stsp.md) |
 | 捷途 | STSP既有控制、NTSP车况/密码验证/完整目录53动作及回执，见[NTSP接入](docs/jetour-ntsp.md)、[STSP接入](docs/jetour-stsp.md) |
-| 行程与能耗 | DTSP 最近行程、记录设置、油耗字段和混动电量，见[行程与油耗](docs/trip-records.md)、[电量与续航](docs/vehicle-energy.md) |
+| 行程与能耗 | 智云历史行程、奇瑞 NTSP 周列表和最近行程、DTSP 最近行程及记录设置、油耗字段和混动电量，见[行程与油耗](docs/trip-records.md)、[电量与续航](docs/vehicle-energy.md) |
 
 部分功能只有静态分析或离线测试，尚未完成对应车型实测。函数存在不代表车辆具备该硬件，权限未知也不等于没有权限。服务端接口和风控可能变化，欢迎提交脱敏问题和修复。
 
@@ -42,6 +44,8 @@
 | [apple](apple/) | Swift Package，支持 iOS、watchOS、macOS |
 | [android](android/) | Kotlin Android Library / AAR |
 | [harmony](harmony/) | ArkTS HarmonyOS NEXT / HAR 源码 |
+| [java](java/) | Java 17+ API、Maven 本地仓库和独立 JAR |
+| [mcp](mcp/) | 本地 stdio MCP、Agent 工具适配器与离线演示 |
 | [services/captcha](services/captcha/) | 可选验证码协议辅助服务与容器示例 |
 | [protocol](protocol/) | 共享协议配置、控制目录和合成契约向量 |
 

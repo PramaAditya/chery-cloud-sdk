@@ -134,6 +134,24 @@ class ZhiyunClient:
         data = self._call('900', {}).get('data')
         if not isinstance(data, dict) or not isinstance(data.get('vehicleList'), list): raise ZhiyunError('protocol')
         return data['vehicleList']
+    def trip_records(self, vin, search_date_id=''):
+        """Read the original dated trip tree. Never enables recording/location."""
+        if (not isinstance(vin, str) or not re.fullmatch(r'[A-HJ-NPR-Z0-9]{17}', vin) or
+                not isinstance(search_date_id, str) or len(search_date_id) > 128 or
+                any(not 33 <= ord(c) <= 126 for c in search_date_id)):
+            raise ZhiyunError('invalid_input')
+        with self._operation():
+            cars = [c for c in self._vehicles() if isinstance(c, dict) and c.get('vin') == vin]
+            if len(cars) != 1: raise ZhiyunError('invalid_input')
+            data = self._call('973', {'vin': vin, 'searchDateId': search_date_id}).get('data')
+            if not isinstance(data, dict) or not isinstance(data.get('dateList'), list):
+                raise ZhiyunError('protocol')
+            for day in data['dateList']:
+                if not isinstance(day, dict): raise ZhiyunError('protocol')
+                trips = day.get('list')
+                if trips is not None and (not isinstance(trips, list) or any(not isinstance(trip, dict) for trip in trips)):
+                    raise ZhiyunError('protocol')
+            return copy.deepcopy(data)
     def permissions(self, vin):
         with self._operation():
             if not isinstance(vin, str) or not vin.strip(): raise ZhiyunError('invalid_input')

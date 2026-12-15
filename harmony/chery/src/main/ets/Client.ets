@@ -192,7 +192,7 @@ export class CheryClient {
     const body: JsonObject = {}; Object.keys(extra).forEach((key: string) => { body[key] = extra[key]; }); body['userId'] = this.stspAuth['userId']; body['vin'] = vin;
     return await this.stspRequest(path, body, str(this.stspAuth['aesKey']), timeout);
   }
-  private dtspTranslate(action: string, p: JsonObject): DtspCommand {
+  private dtspTranslate(action: string, p: JsonObject, vehicleAirType: string): DtspCommand {
     let b: JsonObject = {}; let allowed: string[] = []; let suffix = '';
     let integer = (k: string): string => { let value = str(p[k]); if (!/^-?[0-9]+$/.test(value) || !Number.isSafeInteger(Number(value))) { throw new CheryError('invalidInput'); } return Number(value).toString(); };
     if (['lock', 'unlock'].includes(action)) { allowed = ['lockType']; suffix = 'doorState'; b['doorState'] = p['lockType']; }
@@ -211,14 +211,26 @@ export class CheryClient {
       allowed = Object.keys(fields); suffix = 'airState'; Object.keys(p).forEach((k: string) => { if (!fields[k]) { throw new CheryError('unsupported'); } b[fields[k]] = k === 'temperature' ? p[k] : ['airType', 'airControlType'].includes(k) ? Number(integer(k)) : integer(k); });
     } else { throw new CheryError('unsupported'); }
     if (Object.keys(p).some((k: string) => !allowed.includes(k))) { throw new CheryError('unsupported'); }
+    if (action === 'air' && b['airState'] === 0) {
+      if (b['airType'] === undefined && (vehicleAirType === '0' || vehicleAirType === '1')) {
+        b['airType'] = Number(vehicleAirType);
+      }
+      if (b['airTemperature'] === undefined) { b['airTemperature'] = '24'; }
+      if (b['airTime'] === undefined) { b['airTime'] = '10'; }
+    }
     return new DtspCommand('/cheryAppControl/vehicleRemoteControl/vehicleCommand/' + suffix, b);
   }
   async state(vin?: string): Promise<JsonObject> { this.begin(); try { let c = await this.vehicle(vin); let v = object(str(c['platform']) === '2' ? await this.stsp('/app-vehicle/v2/appVehicle/queryVehStatusEV', str(c['vin'])) : str(c['platform']) === '1' ? await this.dtsp('/cheryAppData/vehicleRealtimeData/getVehicleConditionData', { 'vin': c['vin'] }) : await this.native('/asd/v1/rt/data', { 'vin': c['vin'] })); if (str(v['vin']) !== str(c['vin'])) { throw new CheryError('protocol'); } if (str(c['platform']) === '2') { let cleaned: JsonObject = {}; Object.keys(v).forEach((key: string) => { if (key !== 'latitude' && key !== 'longitude') { cleaned[key] = v[key]; } }); if (v['latitude'] !== undefined) { cleaned['lat'] = v['latitude']; } if (v['longitude'] !== undefined) { cleaned['lon'] = v['longitude']; } v = cleaned;  if (v['soc'] !== undefined) { v['electricitySurplus'] = v['soc']; } if (v['electricEnduranceMileage'] !== undefined) { v['electricitymileage'] = v['electricEnduranceMileage']; } if (v['doorLock'] !== undefined) { v['stspRawDoorLock'] = v['doorLock']; } if (v['trunkDoor'] !== undefined) { v['stspRawTrunkDoor'] = v['trunkDoor']; } v['doorLock'] = str(v['doorLock']) === '1' ? '0' : str(v['doorLock']) === '2' ? '1' : '0xFFFF'; v['trunkDoor'] = str(v['trunkDoor']) === '2' ? '0' : str(v['trunkDoor']) === '1' ? '1' : '0xFFFF'; } return v; } finally { this.active = false; } }
   private async tripRecord(kind: string, vin?: string): Promise<Object | null> {
     this.begin(); try {
       const car = await this.vehicle(vin);
-      if (str(car['platform']) !== '1') { throw new CheryError('unsupported'); }
       const body: JsonObject = { 'vin': car['vin'] };
+      if (str(car['platform']) === '0') {
+        const paths: Record<string, string> = { 'switchData': '/state', 'lastTime': '/last', 'lastTimeDetailed': '/last/detail', 'records': '' };
+        const suffix = paths[kind]; if (suffix === undefined) { throw new CheryError('unsupported'); }
+        return await this.native('/asd/v1/vehicle/drive/record' + suffix, body);
+      }
+      if (str(car['platform']) !== '1' || kind === 'records') { throw new CheryError('unsupported'); }
       if (kind === 'switchData') {
         await this.ensureSDK(); const user = str(this.session.sdk['dtspUserId']);
         if (!user) { throw new CheryError('authentication'); }
@@ -230,6 +242,7 @@ export class CheryClient {
   async tripRecordState(vin?: string): Promise<Object | null> { return this.tripRecord('switchData', vin); }
   async lastTrip(vin?: string): Promise<Object | null> { return this.tripRecord('lastTime', vin); }
   async lastTripDetail(vin?: string): Promise<Object | null> { return this.tripRecord('lastTimeDetailed', vin); }
+  async tripRecords(vin?: string): Promise<Object | null> { return this.tripRecord('records', vin); }
   async permissions(vin?: string): Promise<Object | null> {
     this.begin(); try { let c = await this.vehicle(vin); if (str(c['platform']) === '2') { return await this.stsp('/app-vehicle/v1/appVehicle/getVehFuns', str(c['vin'])); } let parts = str(c['autMethod']).split(',').filter((v: string) => v.length > 0);
       if (!parts.every((v: string) => /^-?[0-9]+$/.test(v)) || c['vehicleTypeId'] === undefined) { throw new CheryError('protocol'); }
@@ -263,7 +276,7 @@ export class CheryClient {
     let car = await this.vehicle(vin);
     if (str(car['platform']) === '2') { return await this.submitStsp(action, params, str(car['vin'])); }
     if (str(car['platform']) === '1') {
-      let mapped = this.dtspTranslate(action, params); await this.ensureSDK(); let user = str(this.session.sdk['dtspUserId']); if (!user) { throw new CheryError('authentication'); }
+      let mapped = this.dtspTranslate(action, params, str(car['airType'])); await this.ensureSDK(); let user = str(this.session.sdk['dtspUserId']); if (!user) { throw new CheryError('authentication'); }
       let body: JsonObject = { 'userId': user, 'vin': car['vin'] }; Object.keys(mapped.body).forEach((k: string) => { body[k] = mapped.body[k]; }); let unknown = new CommandTicket(str(car['vin']), '', action, false, 1);
       try { let ack = object(await this.dtsp(mapped.path, body)); let seq = str(ack['seq']); if (typeof ack['seq'] !== 'string' || !seq.trim()) { throw new CheryError('protocol'); } return new CommandTicket(unknown.vin, seq, action, true, 1); }
       catch (e) { let error = e as CheryError; if (error.kind === 'business' || error.kind === 'authentication' || (error.kind === 'http' && Number(error.code) < 500)) { throw error; } throw new CheryError('uncertain', '', unknown); }
