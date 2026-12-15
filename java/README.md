@@ -28,6 +28,21 @@ gradle -p java publishToMavenLocal
 
 Gradle 消费端需配置 `mavenLocal()` 并添加 `implementation("io.github.q10283245:chery-vehicle-sdk-java:0.17.3")`。只复制文件集成时使用 `standalone.jar` 即可。不要同时把 Android AAR、标准 JAR 和 standalone JAR 都加入同一模块。
 
+### Maven Central 发布准备
+
+Central 使用独立命名空间 `io.github.q10283245`，与 Git 仓库的推送权限分开。发布前须完成 Central 账号认证、命名空间验证和 PGP 公钥分发，见 [Central 要求](https://central.sonatype.org/publish/requirements/)及[发布 API](https://central.sonatype.org/publish/publish-portal-api/)。账号 token 和签名私钥不得加入源码或分发包。
+
+```sh
+gradle -p java test distributionZip
+# 本地元数据、布局和校验和检查；此包没有签名，不能上传。
+python3 tools/prepare_maven_central.py --unsigned --output /tmp/central-check.zip
+# 提供自己的完整公钥指纹，GnuPG 在本地签名。每次使用新的输出文件名。
+python3 tools/prepare_maven_central.py --signing-key FULL_PUBLIC_FINGERPRINT \
+    --output /tmp/chery-java-central.zip
+```
+
+非交互签名可使用 `--gpg-home` 选择本机密钥目录，并用 `--passphrase-env` 指定存放口令的环境变量名称。脚本不会上传，也不会读取 Central token；只打包标准 JAR、源码、Javadoc、POM、逐文件签名与校验和，不上传含依赖的 standalone JAR。上传后需确认 Central 状态为 `PUBLISHED`，上传成功或验证通过不等于已经发布。同一 Maven 坐标版本不能覆盖。
+
 解压分发包后，可用下面的纯 Java 源文件示例检查 JAR。该示例只调用内存模拟传输，不联网。
 
 ```sh

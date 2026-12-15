@@ -94,7 +94,20 @@ publishing {
             pom {
                 name = "Chery Vehicle SDK for Java"
                 description = "Java 17 facade for Chery, Zhiyun, QQ and Jetour cloud protocols"
+                url = "https://github.com/q10283245/chery-cloud-sdk"
                 licenses { license { name = "MIT"; url = "https://opensource.org/licenses/MIT" } }
+                developers {
+                    developer {
+                        id = "q10283245"
+                        name = "q10283245"
+                        url = "https://github.com/q10283245"
+                    }
+                }
+                scm {
+                    connection = "scm:git:https://github.com/q10283245/chery-cloud-sdk.git"
+                    developerConnection = "scm:git:ssh://git@github.com/q10283245/chery-cloud-sdk.git"
+                    url = "https://github.com/q10283245/chery-cloud-sdk"
+                }
             }
         }
     }

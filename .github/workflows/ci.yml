@@ -101,6 +101,7 @@ jobs:
       - run: python3 tools/generate_java_controls.py --check
       - run: gradle -p java --no-daemon test distributionZip
       - run: python3 tools/verify_java_package.py
+      - run: python3 -m unittest discover -s tools/tests -p test_maven_central.py -v
   harmony-contracts:
     runs-on: ubuntu-latest
     steps:
